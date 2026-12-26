@@ -1,0 +1,86 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DASU barkod simülasyonu</title>
+<meta name="claude:search" content="Klima ustası için barkod girişi simülasyonu. İç ünitenin kapağı açılır, etiket bulunur, telefon kamerası QR koda sürüklenir, DASU benzeri ekranda CheckSum ve R ekleme adımları uygulanır.">
+<style>
+:root{--bg:#e6ebf0;--ink:#10243d;--wall:#d9cfc0;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1824;--ink:#e6eef8;--wall:#4a443b;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1824;--ink:#e6eef8;--wall:#4a443b;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Arial,sans-serif}
+main{max-width:420px;margin:auto;padding:12px}
+.row{display:flex;gap:6px}.row>*{flex:1}
+button,input{font:inherit;border:1px solid #bbc2ca;border-radius:8px;background:#f6f6f6;color:#222;padding:9px}
+button{cursor:pointer;font-weight:700}button[aria-pressed=true]{background:#0a96d6;color:#fff}
+#task{min-height:4.4em;font-weight:700;margin:8px 0}
+#stage{position:relative;height:300px;background:var(--wall);border-radius:12px;overflow:hidden;perspective:700px}
+.unit{position:absolute;left:4%;right:4%;top:70px;height:180px;background:linear-gradient(#fff,#dfe3e6);border-radius:14px 14px 34px 34px;box-shadow:0 14px 22px #0005;color:#222}
+.vent{position:absolute;left:8%;right:8%;bottom:10px;height:16px;border-radius:8px;background:repeating-linear-gradient(90deg,#555 0 3px,#888 3px 9px)}
+#cover{position:absolute;inset:0 0 34px;border:0;border-radius:14px 14px 4px 4px;background:linear-gradient(#fdfdfd,#e8ebee);box-shadow:0 3px 6px #0004;transform-origin:top;transition:transform .8s;z-index:2;font:italic 900 22px Arial;color:#0a96d6}
+#cover small{display:block;font:12px Arial;color:#666}
+.open #cover{transform:rotateX(112deg);pointer-events:none}
+#label{position:absolute;left:14px;right:14px;top:14px;height:122px;background:#f4f4ee;border:1px solid #999;padding:8px;display:flex;justify-content:space-between;font-size:11px}
+#label b{font-size:16px;display:block}#sn{font:700 17px monospace}
+.bars{width:140px;height:28px;background:repeating-linear-gradient(90deg,#000 0 2px,#fff 2px 4px,#000 4px 5px,#fff 5px 8px)}
+#qrc{width:66px;height:66px;align-self:center;border:4px solid #fff;background:conic-gradient(#000 25%,#fff 0 50%,#000 0 75%,#fff 0) 0 0/16px 16px}
+#cam{position:absolute;display:none;width:96px;height:96px;left:10px;top:4px;border:8px solid #111;border-radius:18px;box-shadow:0 0 0 999px #0007;touch-action:none;cursor:grab;z-index:3}
+#cam:after{content:'';position:absolute;inset:8px;border:2px dashed #3f3}
+#cam.ok:after{border-style:solid;background:#3f34}
+.phone{margin-top:10px;background:#fff;color:#222;border:8px solid #111;border-radius:26px;padding:10px}
+.phone header{text-align:center;color:#0a96d6;font:italic 900 20px Arial}
+#no{width:100%;margin:4px 0 6px;font-family:monospace}.phone .row{margin-bottom:6px}
+#pop{margin:0 0 6px;padding:10px;border-radius:8px;background:#fff3cd;font-weight:700}#pop:empty{display:none}#pop.good{background:#d5f1dd}
+</style></head><body><main>
+<div class="row" id="tabs"></div>
+<div id="task" aria-live="polite"></div>
+<div id="stage">
+<div class="unit" id="unit"><div id="label"><div><b id="model"></b>DAIKIN EUROPE N.V.<br>SER. NO<br><span id="sn"></span><div class="bars"></div></div><div id="qrc" role="img" aria-label="QR kod"></div></div>
+<button id="cover">▼DAIKIN<small>Ön kapağı kaldırmak için dokunun</small></button><div class="vent"></div></div>
+<div id="cam" tabindex="0" role="button" aria-label="Kamera: QR kodun üzerine sürükleyin ya da Enter'a basın"></div>
+</div>
+<div class="phone"><header>▼DAIKIN</header>
+<label for="no">Barkod No</label><input id="no" autocomplete="off">
+<div class="row"><button id="qr">Qrcode Oku</button><button id="cs">CheckSum Kontrol</button></div>
+<div id="pop" role="alert"></div>
+<div class="row"><button id="save">KAYDET</button></div></div>
+<p class="row"><button id="again">Baştan</button><button id="next">Sonraki iş</button></p>
+<p><small>Eğitim amaçlıdır; gerçek DASU’ya kayıt girmez. Seri ve uzun kodlar örnektir.</small></p>
+</main><script>
+const $=id=>document.getElementById(id);
+const S=[
+{n:'QR okutma',m:'LTXM71NV1B',sn:'T154106',t:'Montaj bitti. İç ünitenin ön kapağını kaldırın.'},
+{n:'CheckSum',m:'LTXM71NV1B',sn:'T154106',t:'Kamera bozuk, numarayı elle gireceksiniz. Önce ön kapağı kaldırın.'},
+{n:'R ekleme',m:'DTXR35EV1B',sn:'125694D002151',t:'Kaira iç ünite. Ön kapağı kaldırıp etikete bakın.'}];
+const LONG='114650T154106X';
+let s=0,open,tried,marked,done;
+const val=()=>$('no').value.trim().toUpperCase();
+const say=t=>$('task').textContent=t;
+function pop(t,good){$('pop').textContent=t;$('pop').className=good?'good':''}
+function load(k){s=k;open=tried=marked=done=false;const x=S[k];$('unit').className='unit';$('model').textContent=x.m;$('sn').textContent=x.sn;$('no').value='';pop('');$('cam').style.display='none';say(x.t);
+$('tabs').replaceChildren(...S.map((y,i)=>{const b=document.createElement('button');b.textContent=y.n;b.setAttribute('aria-pressed',i==k);b.onclick=()=>load(i);return b}))}
+$('cover').onclick=()=>{open=true;$('unit').className='unit open';say(['Etiket göründü. Qrcode Oku’ya basın.','Etiketteki SER. NO’yu aşağıya yazıp KAYDET’e basın.','Etiketteki SER. NO’yu aşağıya yazıp KAYDET’e basın.'][s])};
+$('qr').onclick=()=>{if(!open)return pop('Kamerada etiket yok. Önce cihazın kapağını açın.');if(s)return pop('Bu işte kamera çalışmıyor sayın; numarayı elle girin.');
+const c=$('cam');c.style.cssText='display:block';c.className='';pop('');say('Kamerayı parmağınızla QR kodun üzerine sürükleyin.');$('stage').scrollIntoView({block:'center'})};
+let timer,drag;
+function scanned(){const c=$('cam');c.style.display='none';$('no').value=LONG;navigator.vibrate&&navigator.vibrate(120);pop('Bip! Barkod okundu.',1);say('Okunan numarayı etiketle karşılaştırın ve KAYDET’e basın.')}
+function check(){const a=$('cam').getBoundingClientRect(),b=$('qrc').getBoundingClientRect();
+const on=Math.hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2)<22;
+if(on&&!timer){$('cam').className='ok';timer=setTimeout(()=>{timer=0;scanned()},900)}
+if(!on){clearTimeout(timer);timer=0;$('cam').className=''}}
+$('cam').onpointerdown=e=>{drag=true;e.target.setPointerCapture(e.pointerId)};
+$('cam').onpointerup=()=>drag=false;
+$('cam').onpointermove=e=>{if(!drag)return;const r=$('stage').getBoundingClientRect(),c=$('cam');c.style.left=e.clientX-r.x-48+'px';c.style.top=e.clientY-r.y-48+'px';check()};
+$('cam').onkeydown=e=>{if(e.key=='Enter')scanned()};
+$('cs').onclick=()=>{if(s==1&&val()=='T154106'){$('no').value=LONG;pop('Uzun kodlu seri no oluştu.',1);say('Şimdi KAYDET’e basın.')}else pop('Bu adımda CheckSum için uygun numara yok. Etiketi kontrol edin.')};
+function finish(t){done=true;pop('✅ Kayıt başarılı.',1);say(t)}
+$('label').onclick=()=>{if(s!=2||!tried||marked)return;marked=true;$('sn').textContent=S[2].sn+' R';say('Etikete R işlendi. Şimdi Barkod No’nun sonuna da R ekleyip KAYDET’e basın.')};
+$('save').onclick=()=>{if(done)return;const v=val();
+if(!open)return pop('Önce cihaz etiketini kontrol edin.');
+if(!v)return pop('Barkod No boş.');
+if(s==0)return v==LONG?finish('Tamamlandı: kapak, etiket, okutma, kayıt.'):pop('Bu seri numarası sistemde tanımlı değil. Qrcode Oku’yu kullanın.');
+if(s==1){if(v==LONG)return finish('Tamamlandı: kısa seri no CheckSum ile uzun koda çevrildi.');pop('Bu seri numarası sistemde tanımlı değil.');if(v=='T154106')say('CheckSum Kontrol’e bir kez basın.');return}
+if(v==S[2].sn){tried=true;pop('Bu ürün kodu ve barkod numarası için … çağrı numarası ile Bayi İlk çalıştırma/Montaj kaydı girilmiştir.');return say('Seri “R ekleyin” aralığında. Önce cihazdaki etikete dokunup R’yi işleyin.')}
+if(v==S[2].sn+'R')return marked?finish('Tamamlandı: R hem DASU’ya hem cihaz etiketine işlendi.'):say('Cihazdaki etikete de R işleyin: etikete dokunun.');
+pop('Numara etiketle uyuşmuyor.')};
+$('again').onclick=()=>load(s);$('next').onclick=()=>load((s+1)%3);
+load(0);
+</script></body></html>
